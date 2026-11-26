@@ -10,6 +10,7 @@ import { reportError, useAppStore } from '@state/appStore.tsx';
 import DailyPriming from './DailyPriming.tsx';
 import PrimeControl from './PrimeControl.tsx';
 import FeaturesSection from './FeaturesSection/FeaturesSection.tsx';
+import BedPresenceSection from './BedPresenceSection.tsx';
 import Section from './Section.tsx';
 import DeviceSettingsSection from './DeviceSettingsSection/DeviceSettingsSection.tsx';
 import ErrorBoundary from '@components/ErrorBoundary.tsx';
@@ -47,6 +48,10 @@ export default function SettingsPage() {
             </Typography>
           </Box>
         </Section>
+      </ErrorBoundary>
+
+      <ErrorBoundary componentName='Bed presence settings'>
+        <BedPresenceSection/>
       </ErrorBoundary>
 
       <FeaturesSection/>

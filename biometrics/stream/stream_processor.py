@@ -27,6 +27,7 @@ import numpy as np
 logger = get_logger()
 
 SETTINGS_DB_PATH = '/persistent/free-sleep-data/lowdb/settingsDB.json'
+COMFORT_DB_PATH = '/persistent/free-sleep-data/lowdb/comfortDB.json'
 AWAY_CHECK_INTERVAL_S = 60
 
 
@@ -42,6 +43,8 @@ class StreamProcessor:
             self.sensor_count = 1
         self.left_processor = BiometricProcessor(side='left', sensor_count=self.sensor_count, insertion_frequency=60, debug=debug)
         self.right_processor = BiometricProcessor(side='right', sensor_count=self.sensor_count, insertion_frequency=60, debug=debug)
+        self.left_processor.partner = self.right_processor
+        self.right_processor.partner = self.left_processor
         self.buffer = Buffer(
             self.right_processor.heart_rate_window_seconds,
             self.right_processor.breath_rate_window_seconds,
@@ -60,11 +63,20 @@ class StreamProcessor:
                 settings = json.load(f)
         except (OSError, ValueError):
             return
+        try:
+            with open(COMFORT_DB_PATH) as f:
+                follow = bool(json.load(f).get('presence', {}).get('followToAwaySide', False))
+        except (OSError, ValueError, AttributeError):
+            follow = False
         for processor in (self.left_processor, self.right_processor):
             away = bool(settings.get(processor.side, {}).get('awayMode', False))
             if away != processor.away:
                 logger.info(f'Away mode {"on" if away else "off"} for {processor.side}: presence {"ignored" if away else "detected"} on that side')
                 processor.away = away
+            if follow != processor.follow_to_away:
+                if processor.away:
+                    logger.info(f'Following the sleeper onto the away side {"on" if follow else "off"} for {processor.side}')
+                processor.follow_to_away = follow
 
     def check_presence(self, left1_signal: np.ndarray, right1_signal: np.ndarray):
         self.left_processor.detect_presence(left1_signal)

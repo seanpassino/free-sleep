@@ -9,6 +9,7 @@
 // State: /persistent/free-sleep-data/bed-state.json.
 import fs from 'fs';
 import comfortDB from '../db/comfort.js';
+import settingsDB from '../db/settings.js';
 import logger from '../logger.js';
 import config from '../config.js';
 import { isPresent } from '../routes/metrics/presence.js';
@@ -127,6 +128,34 @@ const waterTarget = {};
 const latestCap = {};
 const emptyLoadAt = {};
 export const bedControlEnabled = () => comfortDB.data.surfaceControl?.enabled === true;
+// Following the sleeper onto an away side (comfortDB presence.followToAwaySide). An away side's water
+// copies the other side's, so a sleeper who rolls onto it is still lying on this side's water. The stream
+// counts someone on the away side only while the other side is empty (biometric_processor.py), so they
+// are still in bed here, and the bed temperature is read from the probes under them over there.
+const partnerOf = (side) => (side === 'left' ? 'right' : 'left');
+const followsOntoPartner = (side) => comfortDB.data.presence?.followToAwaySide === true
+    && settingsDB.data[partnerOf(side)]?.awayMode === true
+    && settingsDB.data[side]?.awayMode !== true;
+// The side whose probes are under this side's sleeper: its own, the away side next to it, or null (empty)
+export const sleeperSide = (side) => {
+    if (isPresent(side))
+        return side;
+    const partner = partnerOf(side);
+    return followsOntoPartner(side) && isPresent(partner) ? partner : null;
+};
+// Whether this side's sleeper is in bed, on this side or rolled onto the away side next to it
+export const bedOccupied = (side) => sleeperSide(side) !== null;
+// Which side each side's sleeper was last read from, to log the moves
+const readFrom = {};
+const noteSleeperSide = (side, from) => {
+    const last = readFrom[side];
+    readFrom[side] = from;
+    if (last === undefined || last === from || settingsDB.data[side]?.awayMode)
+        return;
+    logger.info(from === side
+        ? `BedControl: ${side} sleeper back on the ${side} side`
+        : `BedControl: ${side} sleeper is on the ${from} (away) side, reading the bed there`);
+};
 const clampF = (f) => Math.min(MAX_TARGET_F, Math.max(MIN_TARGET_F, f));
 // Share of the body over each zone. Rises are squared because a body also raises the zones next to
 // it: on 2026-10-31 lying over `in` raised it 2588 and `cen` 1154, while `in` read 3°F above `cen`.
@@ -194,8 +223,11 @@ const probeValue = (side, zones, cap) => {
 export const sampleSurface = (sensors) => {
     const now = Date.now();
     if (sensors?.surfaceF && now / 1000 - sensors.ts < SURFACE_STALE_SECONDS) {
-        samples.left.push({ at: now, f: probeValue('left', sensors.surfaceF.left, sensors.capacitance?.left) });
-        samples.right.push({ at: now, f: probeValue('right', sensors.surfaceF.right, sensors.capacitance?.right) });
+        for (const side of ['left', 'right']) {
+            const from = sleeperSide(side) ?? side;
+            noteSleeperSide(side, from);
+            samples[side].push({ at: now, f: probeValue(from, sensors.surfaceF[from], sensors.capacitance?.[from]) });
+        }
     }
     if (typeof sensors?.roomF === 'number' && now / 1000 - sensors.ts < SURFACE_STALE_SECONDS)
         roomSamples.push({ at: now, f: sensors.roomF });
@@ -212,7 +244,7 @@ export const sampleSurface = (sensors) => {
     for (const side of ['left', 'right']) {
         while (samples[side].length && now - samples[side][0].at > SURFACE_WINDOW_MS)
             samples[side].shift();
-        if (isPresent(side))
+        if (bedOccupied(side))
             lastPresentAt[side] = now;
     }
 };
@@ -223,7 +255,7 @@ const median = (values) => {
 };
 // Room temperature, 30-min median (winter heating cycles swing it ~1°F within the hour)
 const roomF = () => (roomSamples.length ? median(roomSamples.map(s => s.f)) : null);
-const settledEmpty = (side) => !isPresent(side) && Date.now() - lastPresentAt[side] >= EMPTY_AFTER_MS;
+const settledEmpty = (side) => !bedOccupied(side) && Date.now() - lastPresentAt[side] >= EMPTY_AFTER_MS;
 // Current bed temperature for a side, or null when there is no fresh reading
 export const bedTemperatureF = (side) => {
     if (samples[side].length === 0) {
@@ -262,7 +294,7 @@ export const bedSetpointF = (side) => readState()[side]?.setpointF ?? null;
 const feedForwardF = (setpointF) => setpointF + FEED_FORWARD_SLOPE * (setpointF - FEED_FORWARD_REFERENCE_F);
 // Proportional term: only while someone is in bed, since an empty bed reads ~3°F cooler at the same water
 export const bedProportionalF = (side, setpointF) => {
-    const bedF = isPresent(side) ? bedTemperatureF(side) : null;
+    const bedF = bedOccupied(side) ? bedTemperatureF(side) : null;
     if (bedF === null)
         return 0;
     return Math.max(-MAX_PROPORTIONAL_F, Math.min(MAX_PROPORTIONAL_F, PROPORTIONAL_GAIN * (setpointF - bedF)));
@@ -358,7 +390,7 @@ const handoffShare = (handoff) => {
 // is (the measured one when lower: the pre-warm may only just have started)
 const startHandoff = (side) => {
     const empty = emptyWater[side];
-    if (!empty || !isPresent(side))
+    if (!empty || !bedOccupied(side))
         return;
     delete emptyWater[side];
     const now = Date.now();

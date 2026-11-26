@@ -14,13 +14,13 @@ import logger from '../logger.js';
 import { fToLevel, levelToF, MAX_TARGET_F, MIN_TARGET_F } from '../8sleep/temperatureLevels.js';
 import { executeFunction } from '../8sleep/deviceApi.js';
 import {
-  bedControlEnabled, bedEmptyControl, bedHandoff, bedIsSettledEmpty, bedProportionalF, bedSide, bedTemperatureF, bedWaterF, correctBed,
-  correctEmptyBed, noteWaterTarget,
-  sampleSurface, waterTargetLevel,
+  bedControlEnabled, bedEmptyControl, bedHandoff, bedIsSettledEmpty, bedOccupied, bedProportionalF, bedSide, bedTemperatureF, bedWaterF,
+  correctBed, correctEmptyBed, noteWaterTarget,
+  sampleSurface, sleeperSide, waterTargetLevel,
 } from '../8sleep/bedControl.js';
 import { DeviceStatus } from '../routes/deviceStatus/deviceStatusSchema.js';
-import { isPresent } from '../routes/metrics/presence.js';
 import { recordBedTemperatures } from './bedHistory.js';
+import { autoPowerTick } from './autoPower.js';
 
 export const COMFORT_LOG = '/persistent/free-sleep-data/comfort-log.jsonl';
 // Outside lowdb/ on purpose: writes there make the job scheduler look for changes
@@ -207,7 +207,8 @@ const bedControlTick = async (sensors: SensorSnapshot | null, status: DeviceStat
     const bothSides = settingsDB.data.left.awayMode || settingsDB.data.right.awayMode;
     for (const side of ['left', 'right'] as const) {
       if (settingsDB.data[side].awayMode || !status[side].isOn) continue;
-      if (isPresent(side)) correctBed(side);
+      // In bed on this side, or rolled onto the away side next to it (bedControl.ts sleeperSide)
+      if (bedOccupied(side)) correctBed(side);
       else correctEmptyBed(side);
       const waterF = bedWaterF(side);
       if (waterF === null) continue;
@@ -229,15 +230,18 @@ const bedControlTick = async (sensors: SensorSnapshot | null, status: DeviceStat
       const emptyNote = emptyControl
         ? `, empty bed, empty offset ${emptyControl.emptyOffsetF.toFixed(2)}${emptyControl.held ? ', holding' : ''}`
         : '';
+      const readFrom = sleeperSide(side);
+      const awayNote = readFrom && readFrom !== side ? `, sleeper on the ${readFrom} side` : '';
       logger.info(
         `BedControl: ${side} bed ${bedF}°F, setpoint ${bed?.setpointF}°F -> water ${levelToF(level)}°F`
         + ` (offset ${bed?.offsetF.toFixed(2)}, P ${pF > 0 ? '+' : ''}${pF.toFixed(2)}${emptyNote}`
-        + `${handoff ? `, getting in +${handoff.extraF.toFixed(1)}` : ''})`,
+        + `${handoff ? `, getting in +${handoff.extraF.toFixed(1)}` : ''}${awayNote})`,
       );
       logComfortEvent('bed_correct', {
         side, bedF, waterF, level, pF, setpointF: bed?.setpointF, offsetF: bed?.offsetF, empty,
         ...(emptyControl ? { emptyOffsetF: emptyControl.emptyOffsetF, emptyHeld: emptyControl.held } : {}),
         ...(handoff ? { handoffF: handoff.extraF, handoffShare: handoff.share } : {}),
+        ...(readFrom && readFrom !== side ? { sleeperSide: readFrom } : {}),
       });
     }
   } catch (error) {
@@ -257,6 +261,7 @@ const minuteTick = async (sensors: SensorSnapshot | null) => {
     logger.error(error);
   }
   await bedControlTick(sensors, status);
+  await autoPowerTick(status);
   await recordBedTemperatures(sensors, status);
 };
 

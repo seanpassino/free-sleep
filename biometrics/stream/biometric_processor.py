@@ -116,9 +116,13 @@ class BiometricProcessor:
 
         # Capacitance confirms a person-sized load (piezo alone can't tell a pet from a person)
         self.cap_presence = CapPresence(side, state_dir=cap_state_dir)
-        # A side in away mode never registers presence: a solo sleeper near the middle loads the
-        # empty side's sensors (cap and piezo) enough to look like a second person
+        # A side in away mode doesn't register presence while the other side does: a solo sleeper near
+        # the middle loads the empty side's sensors (cap and piezo) enough to look like a second person.
+        # With follow_to_away (comfortDB presence.followToAwaySide) it does once the other side is empty:
+        # that is the sleeper, rolled over onto it. Without it, an away side never registers presence.
         self.away = False
+        self.follow_to_away = False
+        self.partner: Optional['BiometricProcessor'] = None
         self.last_cap_score = 0.0  # Summed rise over the empty-bed baseline (raw counts)
         # The server keeps presence in memory only, so a free-sleep restart forgets it until the
         # next change; re-sending it now and then restores it (bed control learns only while present)
@@ -184,20 +188,34 @@ class BiometricProcessor:
             if attempt < retries:
                 time.sleep(retry_delay)
 
+    def _shares_sleeper(self) -> bool:
+        """One of the two sides is in away mode and following is on: the sides share one sleeper."""
+        return self.follow_to_away and self.partner is not None and (self.away or self.partner.away)
+
+    def _may_be_present(self) -> bool:
+        if not self.away:
+            return True
+        # The away side counts the sleeper only while the other side is empty
+        return self._shares_sleeper() and not self.partner.present
+
     def update_cap(self, cap_record: dict):
-        self.cap_presence.update(cap_record.get(self.side, {}), cap_record.get('ts', time.time()), self.present)
+        # While the sleeper is on the other side, what they spill over onto this side isn't an empty bed,
+        # so the baseline mustn't learn it (it would hide them once they roll over here)
+        hold_baseline = self.present or (self._shares_sleeper() and self.partner.present)
+        self.cap_presence.update(cap_record.get(self.side, {}), cap_record.get('ts', time.time()), hold_baseline)
         self.last_cap_score = self.cap_presence.rise
 
     def detect_presence(self, signal: np.ndarray):
         signal_range = np.ptp(signal.astype(np.int64))
         cap_confirmed = self.cap_presence.is_confirmed()
 
-        if signal_range > 500_000 and cap_confirmed and not self.away:
+        if signal_range > 500_000 and cap_confirmed and self._may_be_present():
             self.not_present_for = 0
             self.present_for += 1
 
             if not self.present and self.present_for >= self.present_tolerance:
-                logger.info(f'User detected for {self.present_tolerance} consecutive seconds on {self.side} side (cap rise={self.last_cap_score:.0f}), marking present...')
+                where = ' (away side: the sleeper rolled over)' if self.away else ''
+                logger.info(f'User detected for {self.present_tolerance} consecutive seconds on {self.side} side{where} (cap rise={self.last_cap_score:.0f}), marking present...')
                 self.present = True
                 self.cap_presence.save()
                 self._update_presence_api(True)

@@ -1,6 +1,9 @@
 import { http, HttpResponse, delay } from 'msw';
 import type { SleepRecord } from '@api/sleepSchema.ts';
 import type { Jobs } from '@api/jobs.ts';
+import type { Comfort } from '@api/comfort.ts';
+import type { DeepPartial } from 'ts-essentials';
+import merge from 'lodash/merge';
 import {
   getServices,
   updateServices,
@@ -42,7 +45,23 @@ const toFilters = (request: Request): Filters => {
 
 const notFound = (message: string) => HttpResponse.json({ message }, { status: 404 });
 
+// Comfort settings (server lowdb/comfortDB.json), kept in memory for the demo
+let comfort: DeepPartial<Comfort> = {
+  surfaceControl: { enabled: true, probe: 'body', entryHandoffMinutes: 30 },
+  autoPower: { stayOnWhileInBed: true, offWhenEmpty: true, emptyMinutes: 15, maxExtraMinutes: 180 },
+  presence: { followToAwaySide: true },
+};
+
 export const handlers = [
+  http.get('/api/comfort', async () => {
+    await delay(120);
+    return HttpResponse.json(deepClone(comfort));
+  }),
+  http.post('/api/comfort', async ({ request }) => {
+    comfort = merge({}, comfort, (await request.json()) as DeepPartial<Comfort>);
+    await delay(120);
+    return HttpResponse.json(deepClone(comfort));
+  }),
   http.get('/api/services', async () => {
     await delay(120);
     return HttpResponse.json(deepClone(getServices()));

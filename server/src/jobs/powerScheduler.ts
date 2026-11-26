@@ -11,6 +11,7 @@ import servicesDB from '../db/services.js';
 import { MAX_TARGET_F, MIN_TARGET_F } from '../8sleep/temperatureLevels.js';
 import memoryDB from '../db/memoryDB.js';
 import { getAmbientOffset, logComfortEvent, recordAppliedOffset, compensationEnabled } from './comfort.js';
+import { keepOnAtScheduledOff } from './autoPower.js';
 
 
 
@@ -112,6 +113,13 @@ export const schedulePowerOffAndSleepAnalysis = (settingsData: Settings, side: S
 
   schedule.scheduleJob(`${side}-${day}-${time}-power-off`, offRule, async () => {
     try {
+      // Still in bed: stays on until they get up (jobs/autoPower.ts, comfortDB autoPower.stayOnWhileInBed)
+      if (await keepOnAtScheduledOff(side, time)) {
+        logJob('Power off put off, still in bed', side, day, dayOfWeekIndex, time);
+        serverStatus.status.powerSchedule.status = 'healthy';
+        serverStatus.status.powerSchedule.message = '';
+        return;
+      }
       logJob('Executing power off job', side, day, dayOfWeekIndex, time);
       await updateDeviceStatus({
         [side]: {
