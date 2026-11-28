@@ -28,6 +28,7 @@ import VitalsPage from './pages/DataPage/VitalsPage/VitalsPage.tsx';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterMoment } from '@mui/x-date-pickers/AdapterMoment';
 import LogsPage from './pages/DataPage/LogsPage/LogsPage.tsx';
+import HealthPage from './pages/DataPage/HealthPage/HealthPage.tsx';
 import StatusPage from './pages/DataPage/StatusPage/StatusPage.tsx';
 
 const queryClient = new QueryClient({
@@ -70,6 +71,7 @@ const App = () => {
 
                   <Route path="data" element={ <DataPage /> }>
                     <Route path="sleep" element={ <SleepPage/> }/>
+                    <Route path="health" element={ <HealthPage/> }/>
                     <Route path="logs" element={ <LogsPage/> }/>
                     <Route path="status" element={ <StatusPage /> }/>
                     <Route path="vitals" element={ <VitalsPage/> }/>

@@ -90,3 +90,29 @@ model sleep_ratings {
 
   @@unique([side, night])
 }
+
+// Pod health (health/healthCollector.ts): one row per measurement, from the firmware log, the raw
+// sensor files and the bed temperature history. side is 'left', 'right' or '' for the whole hub.
+model health_samples {
+  id        Int    @id @default(autoincrement())
+  timestamp Int // Unix timestamp
+  metric    String
+  side      String
+  value     Float
+
+  @@unique([metric, side, timestamp])
+  @@index([timestamp])
+}
+
+// Things worth showing on the Pod health page: primes, self-tests, maintenance, new hardware faults
+model health_events {
+  id        Int     @id @default(autoincrement())
+  timestamp Int // Unix timestamp
+  kind      String
+  level     String // 'ok', 'info' or 'warn'
+  title     String
+  detail    String?
+
+  @@unique([kind, timestamp])
+  @@index([timestamp])
+}

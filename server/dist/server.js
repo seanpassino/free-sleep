@@ -15,6 +15,7 @@ import serverStatus from './serverStatus.js';
 import { prisma } from './db/prisma.js';
 import { loadWifiSignalStrength } from './8sleep/wifiSignalStrength.js';
 import { startComfortMonitoring } from './jobs/comfort.js';
+import { startHealthCollector } from './health/healthCollector.js';
 const port = 3000;
 const app = express();
 let server;
@@ -144,6 +145,9 @@ async function startServer() {
     }
     void loadWifiSignalStrength();
     setInterval(loadWifiSignalStrength, 10_000);
+    // Pod health: firmware log, sensors and history, independent of the firmware connection
+    if (!config.remoteDevMode)
+        startHealthCollector();
     // Register signal handlers for graceful shutdown
     process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
     process.on('SIGINT', () => gracefulShutdown('SIGINT'));

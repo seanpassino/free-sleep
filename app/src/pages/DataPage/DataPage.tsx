@@ -14,9 +14,13 @@ import Typography from '@mui/material/Typography';
 import { List, ListItem } from '@mui/material';
 import TextSnippetIcon from '@mui/icons-material/TextSnippet';
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
+import HealthAndSafetyOutlinedIcon from '@mui/icons-material/HealthAndSafetyOutlined';
+import { useHealth } from '@api/health.ts';
+import { COLORS } from '../../theme.ts';
 
 const SettingsList = () => {
   const navigate = useNavigate();
+  const { data: health } = useHealth();
 
   return (
     <List sx={ { width: '100%', maxWidth: 360, bgcolor: 'background.paper', borderRadius: 2, boxShadow: 2 } }>
@@ -33,6 +37,17 @@ const SettingsList = () => {
           <BedIcon/>
         </ListItemIcon>
         <ListItemText primary="Sleep"/>
+        <ArrowForwardIosIcon fontSize="small" sx={ { color: 'gray' } }/>
+      </ListItem>
+      <ListItem onClick={ () => navigate('/data/health') }>
+        <ListItemIcon>
+          <HealthAndSafetyOutlinedIcon/>
+        </ListItemIcon>
+        <ListItemText
+          primary="Pod health"
+          secondary={ health ? health.headline : undefined }
+          slotProps={ { secondary: { sx: { color: health?.status === 'attention' ? '#FFC46B' : COLORS.ok, fontSize: 12 } } } }
+        />
         <ArrowForwardIosIcon fontSize="small" sx={ { color: 'gray' } }/>
       </ListItem>
       <ListItem onClick={ () => navigate('/data/logs') }>

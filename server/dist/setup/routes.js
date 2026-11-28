@@ -15,6 +15,7 @@ import vitals from '../routes/metrics/vitals.js';
 import presence from '../routes/metrics/presence.js';
 import bedTemperatures from '../routes/metrics/bedTemperatures.js';
 import telemetry from '../routes/telemetry/telemetry.js';
+import health from '../routes/health/health.js';
 import nights from '../routes/metrics/nights.js';
 import logs from '../routes/logs/logs.js';
 import serverStatus from '../routes/serverStatus/serverStatus.js';
@@ -37,6 +38,7 @@ export default function (app) {
     app.use('/api/metrics/', presence);
     app.use('/api/metrics/', bedTemperatures);
     app.use('/api/', telemetry);
+    app.use('/api/', health);
     app.use('/api/metrics/', nights);
     app.use('/api/logs', logs);
     app.use('/api/serverStatus', serverStatus);

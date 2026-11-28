@@ -41,7 +41,7 @@ const capBaseline = (side) => {
         return null;
     return { out: Math.round(baseline.out), cen: Math.round(baseline.cen), in: Math.round(baseline.in) };
 };
-const cpuCelsius = () => {
+export const cpuCelsius = () => {
     try {
         for (const zone of fs.readdirSync('/sys/class/thermal').filter((z) => z.startsWith('thermal_zone'))) {
             const type = fs.readFileSync(`/sys/class/thermal/${zone}/type`, 'utf8').trim();

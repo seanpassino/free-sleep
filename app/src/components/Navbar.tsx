@@ -5,6 +5,8 @@ import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '@state/appStore.tsx';
 import { useTheme } from '@mui/material/styles';
+import Badge from '@mui/material/Badge';
+import { useHealthStatus } from '@api/health.ts';
 import { PAGES } from './pages';
 import { COLORS, NAV_HEIGHT, SAFE_BOTTOM } from '../theme.ts';
 
@@ -20,6 +22,8 @@ export default function Navbar() {
   const { pathname } = useLocation();
   const { isUpdating, confirmDiscardChanges } = useAppStore();
   const theme = useTheme(); // Access the Material-UI theme
+  // Pod health needs a look (an issue or maintenance due): a dot on the Data tab
+  const { data: healthStatus } = useHealthStatus();
   // Derived from the URL on every render so it follows back/forward navigation and sub-pages
   const activeIndex = getActivePageIndex(pathname);
 
@@ -106,7 +110,9 @@ export default function Navbar() {
             <BottomNavigationAction
               key={ route }
               label={ title }
-              icon={ icon }
+              icon={ route === '/data' && healthStatus === 'attention'
+                ? <Badge variant="dot" overlap="circular" sx={ { '& .MuiBadge-dot': { bgcolor: '#FFC46B' } } }>{ icon }</Badge>
+                : icon }
             />
           )) }
         </BottomNavigation>
