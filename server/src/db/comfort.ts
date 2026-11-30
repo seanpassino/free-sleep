@@ -14,7 +14,7 @@
 //   rounded, within [minOffsetF, maxOffsetF]. entryHandoffMinutes: getting into a pre-warmed bed, the
 //   time constant over which the water eases from the empty-bed target to the occupied-bed one (0 = at
 //   once). emptyMaxAboveSetpointF: an empty bed's water at most this far above the setpoint (default 8).
-// autoPower (jobs/autoPower.ts) and presence: see comfortSchema.ts.
+// autoPower (jobs/autoPower.ts), presence and alarm (jobs/alarmScheduler.ts): see comfortSchema.ts.
 import _ from 'lodash';
 import { Low } from 'lowdb';
 import { JSONFile } from 'lowdb/node';
@@ -51,6 +51,9 @@ const defaultData: Comfort = {
   },
   presence: {
     followToAwaySide: true,
+  },
+  alarm: {
+    untilOutOfBed: false,
   },
 };
 

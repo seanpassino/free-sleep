@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { DEVICE_STATUS_QUERY_KEY } from './targetTemperature.ts';
 import { COLORS, SAFE_BOTTOM } from '../../theme.ts';
 import { useSettings } from '@api/settings.ts';
+import { ALARM_OUT_OF_BED_MINUTES, useComfort } from '@api/comfort.ts';
 
 const pulse = keyframes`
     0% { transform: scale(1) translateX(0); }
@@ -36,6 +37,9 @@ export default function AlarmDismissal() {
   }, [isAlarmVibrating]);
 
   const { data: settings } = useSettings();
+  // Settings -> Bed presence: only getting up stops it, so the button just hides this sheet
+  const { data: comfort } = useComfort();
+  const untilOutOfBed = comfort?.alarm?.untilOutOfBed === true;
 
 
   const handleDismiss = () => {
@@ -93,16 +97,18 @@ export default function AlarmDismissal() {
         </Box>
         <Box sx={ { flexGrow: 1, minWidth: 140 } }>
           <Typography sx={ { fontSize: 17, fontWeight: 600 } }>{ name } side alarm</Typography>
-          <Typography sx={ { fontSize: 14, color: COLORS.textSecondary } }>Vibrating now</Typography>
+          <Typography sx={ { fontSize: 14, color: COLORS.textSecondary } }>
+            { untilOutOfBed ? `Stops once you’ve been out of bed ${ALARM_OUT_OF_BED_MINUTES} min` : 'Vibrating now' }
+          </Typography>
         </Box>
         <Button
-          onClick={ handleDismiss }
+          onClick={ untilOutOfBed ? () => setDismissed(true) : handleDismiss }
           disabled={ isDismissing }
           color="secondary"
           variant="contained"
           sx={ { px: 3.5, height: 52, borderRadius: '14px' } }
         >
-          Dismiss
+          { untilOutOfBed ? 'Hide' : 'Dismiss' }
         </Button>
       </Box>
     </Drawer>

@@ -9,9 +9,65 @@ import settingsDB from '../db/settings.js';
 import { executeFunction } from '../8sleep/deviceApi.js';
 import { getDayIndexForSchedule, logJob } from './utils.js';
 import { connectFranken } from '../8sleep/frankenServer.js';
+import comfortDB from '../db/comfort.js';
+import { ALARM_OUT_OF_BED_MINUTES, ALARM_UNTIL_UP_MAX_MINUTES } from '../db/comfortSchema.js';
+import { bedOccupied } from '../8sleep/bedControl.js';
+// Alarm until out of bed (comfortDB alarm.untilOutOfBed, Settings -> Bed presence). The alarm is sent as
+// one burst of ALARM_UNTIL_UP_MAX_MINUTES, so the Pod's own timer ends it even if free-sleep doesn't, and
+// while it runs the buttons (buttonMonitor.ts) and the app's Dismiss (updateDeviceStatus.ts) leave it
+// alone. It stops once this side's sleeper has been out of bed ALARM_OUT_OF_BED_MINUTES in a row, counted
+// from the alarm; rolling onto the away side next to theirs still counts as in bed (bedOccupied).
+// Switching the setting off while it runs makes it a normal alarm again.
+const CHECK_MS = 5_000;
+const untilUp = {};
+export const alarmRunsUntilUp = () => Object.keys(untilUp).length > 0;
+const stopWatching = (side) => {
+    clearInterval(untilUp[side]);
+    delete untilUp[side];
+};
+const stopAlarm = async (side) => {
+    try {
+        await executeFunction('ALARM_CLEAR', 'empty');
+        await memoryDB.read();
+        memoryDB.data[side].isAlarmVibrating = false;
+        await memoryDB.write();
+    }
+    catch (error) {
+        logger.error(error);
+    }
+};
+const watchUntilUp = (side) => {
+    stopWatching(side);
+    const startedAt = Date.now();
+    let outSince = null;
+    logger.info(`Alarm: ${side} runs until its sleeper has been out of bed ${ALARM_OUT_OF_BED_MINUTES} min `
+        + `(${ALARM_UNTIL_UP_MAX_MINUTES} min at most); the buttons and Dismiss don't stop it`);
+    untilUp[side] = setInterval(() => {
+        const now = Date.now();
+        const minutes = Math.round((now - startedAt) / 60_000);
+        if (comfortDB.data.alarm?.untilOutOfBed !== true) {
+            stopWatching(side);
+            logger.info(`Alarm: ${side} until out of bed switched off after ${minutes} min, a press or Dismiss stops it now`);
+        }
+        else if (now - startedAt >= ALARM_UNTIL_UP_MAX_MINUTES * 60_000) {
+            stopWatching(side);
+            logger.info(`Alarm: ${side} ran its ${ALARM_UNTIL_UP_MAX_MINUTES} min, the sleeper never got up`);
+        }
+        else {
+            outSince = bedOccupied(side) ? null : (outSince ?? now);
+            if (outSince !== null && now - outSince >= ALARM_OUT_OF_BED_MINUTES * 60_000) {
+                stopWatching(side);
+                logger.info(`Alarm: ${side} sleeper out of bed ${ALARM_OUT_OF_BED_MINUTES} min, stopping the alarm after ${minutes} min`);
+                void stopAlarm(side);
+            }
+        }
+    }, CHECK_MS);
+};
 export const executeAlarm = async ({ vibrationIntensity, duration, vibrationPattern, side, force = false }) => {
     try {
-        const min10Duration = Math.max(10, duration);
+        // In memory: POST /api/comfort updates it and bed control re-reads the file every minute
+        const untilOutOfBed = comfortDB.data.alarm?.untilOutOfBed === true;
+        const min10Duration = untilOutOfBed ? ALARM_UNTIL_UP_MAX_MINUTES * 60 : Math.max(10, duration);
         // Exit is side is in away mode
         await settingsDB.read();
         if (settingsDB.data[side].awayMode && !force) {
@@ -52,6 +108,8 @@ export const executeAlarm = async ({ vibrationIntensity, duration, vibrationPatt
         await memoryDB.read();
         memoryDB.data[side].isAlarmVibrating = true;
         await memoryDB.write();
+        if (untilOutOfBed)
+            watchUntilUp(side);
         setTimeout(async () => {
             logger.debug('');
             await memoryDB.read();

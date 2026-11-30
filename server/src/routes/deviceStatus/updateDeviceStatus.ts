@@ -10,6 +10,7 @@ import memoryDB from '../../db/memoryDB.js';
 import { INVERTED_SETTINGS_KEY_MAPPING } from '../../8sleep/loadDeviceStatus.js';
 import { fToLevel } from '../../8sleep/temperatureLevels.js';
 import { bedControlEnabled, setBedSetpoint } from '../../8sleep/bedControl.js';
+import { alarmRunsUntilUp } from '../../jobs/alarmScheduler.js';
 
 // Requests outside the Pod's 59-108°F range land on the nearest end
 const calculateLevelFromF = (temperatureF: number) => fToLevel(temperatureF).toString();
@@ -56,7 +57,9 @@ const updateSide = async (side: 'left' | 'right', sideStatus: DeepPartial<SideSt
     if (updateRight) await executeFunction('RIGHT_TEMP_DURATION', seconds);
   }
 
-  if (isAlarmVibrating !== undefined) {
+  if (isAlarmVibrating !== undefined && alarmRunsUntilUp()) {
+    logger.info(`Not stopping the ${side} alarm: it runs until you're out of bed`);
+  } else if (isAlarmVibrating !== undefined) {
     logger.debug('Can only set isAlarmVibrating to false for now...');
     if (!isAlarmVibrating) await executeFunction('ALARM_CLEAR', 'empty');
     await memoryDB.read();

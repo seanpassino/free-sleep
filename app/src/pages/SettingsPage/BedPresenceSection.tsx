@@ -3,7 +3,7 @@ import { CircularProgress, FormControlLabel, Switch, Typography } from '@mui/mat
 
 import Section from './Section.tsx';
 import MinutesSlider, { formatMinutes } from './MinutesSlider.tsx';
-import { Comfort, postComfort, useComfort } from '@api/comfort.ts';
+import { ALARM_OUT_OF_BED_MINUTES, ALARM_UNTIL_UP_MAX_MINUTES, Comfort, postComfort, useComfort } from '@api/comfort.ts';
 import { useSettings } from '@api/settings.ts';
 import { reportError, useAppStore } from '@state/appStore.tsx';
 
@@ -107,6 +107,21 @@ export default function BedPresenceSection() {
           : 'Applies while one side is in away mode, since its water follows the other side’s. ' }
         Rolling over onto it still counts as being in bed, and the bed temperature is read where you’re lying,
         so the bed doesn’t warm up as if it were empty.
+      </Typography>
+
+      <FormControlLabel
+        control={
+          <Switch
+            disabled={ isUpdating }
+            checked={ comfort.alarm?.untilOutOfBed === true }
+            onChange={ (event) => update({ alarm: { untilOutOfBed: event.target.checked } }) }
+          />
+        }
+        label='Alarm runs until I’m out of bed'
+      />
+      <Typography { ...helpProps }>
+        While the alarm vibrates, the buttons and Dismiss don’t stop it. It stops once you’ve been out of bed for
+        { ' ' }{ ALARM_OUT_OF_BED_MINUTES } min, or by itself after { ALARM_UNTIL_UP_MAX_MINUTES } min.
       </Typography>
     </Section>
   );

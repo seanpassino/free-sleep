@@ -1,5 +1,6 @@
 // Comfort settings (lowdb/comfortDB.json): room compensation, bed control, staying on while in bed and
-// turning off once the sleeper has left, and following the sleeper onto an away side.
+// turning off once the sleeper has left, following the sleeper onto an away side, and the alarm running
+// until the sleeper is out of bed.
 // WARNING! - The app imports this file (app/src/api/comfort.ts), so keep it free of server-only imports.
 import { z } from 'zod';
 
@@ -22,6 +23,16 @@ export const PresenceFollowSchema = z.object({
   // While one side is in away mode, a sleeper who rolls onto it still counts as in bed, and the bed
   // temperature is read from the probes under them on that side
   followToAwaySide: z.boolean(),
+});
+
+// Alarm until out of bed (jobs/alarmScheduler.ts): while on, an alarm plays as one burst this long that
+// the buttons and the app's Dismiss don't stop. It stops once the sleeper has been out of bed this long,
+// or by itself when the burst ends (the Pod's own timer, so it ends even if free-sleep doesn't).
+export const ALARM_OUT_OF_BED_MINUTES = 2;
+export const ALARM_UNTIL_UP_MAX_MINUTES = 15;
+
+export const AlarmModeSchema = z.object({
+  untilOutOfBed: z.boolean(),
 });
 
 export const ComfortSchema = z.object({
@@ -47,6 +58,7 @@ export const ComfortSchema = z.object({
   }),
   autoPower: AutoPowerSchema,
   presence: PresenceFollowSchema,
+  alarm: AlarmModeSchema,
 });
 
 export type AutoPower = z.infer<typeof AutoPowerSchema>;

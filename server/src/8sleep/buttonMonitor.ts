@@ -9,6 +9,7 @@ import { recordHeatStateLine } from './heatState.js';
 import logger from '../logger.js';
 import { logComfortEvent } from '../jobs/comfort.js';
 import { MAX_TARGET_F, MIN_TARGET_F } from './temperatureLevels.js';
+import { alarmRunsUntilUp } from '../jobs/alarmScheduler.js';
 
 type Side = 'left' | 'right';
 
@@ -105,7 +106,9 @@ export class ButtonMonitor {
           const fresh = Date.now() - this.lastMiddleHeldAt < 4000;
           this.lastMiddleHeldMs = 0;
           lastButtonPress[side] = { button: 'middle', at: new Date().toISOString(), heldMs: fresh ? heldMs : undefined };
-          if (fresh && heldMs >= POWER_TOGGLE_HOLD_MS) {
+          if (fresh && heldMs >= POWER_TOGGLE_HOLD_MS && alarmRunsUntilUp()) {
+            logger.info(`ButtonMonitor: middle long-press on ${side} ignored, the alarm runs until you're out of bed`);
+          } else if (fresh && heldMs >= POWER_TOGGLE_HOLD_MS) {
             logger.info(`ButtonMonitor: middle long-press (${heldMs}ms) on ${side}`);
             void this.toggleSidePower(side);
           } else {
@@ -141,6 +144,11 @@ export class ButtonMonitor {
   // (e.g. up x3 = +3F) instead of each doing a concurrent read-modify-write
   // against the same stale temperature.
   private registerPress(button: 'top' | 'bottom', side: Side) {
+    // Either side's buttons: the whole bed shakes when the other side is away
+    if (alarmRunsUntilUp()) {
+      logger.info(`ButtonMonitor: ${button} press on ${side} ignored, the alarm runs until you're out of bed`);
+      return;
+    }
     // A press that stops a vibrating alarm, and any follow-up presses right after, only stop the alarm
     if (memoryDB.data[side].isAlarmVibrating) this.alarmDismissedAt[side] = Date.now();
     if (Date.now() - this.alarmDismissedAt[side] < ALARM_DISMISS_GRACE_MS) {
