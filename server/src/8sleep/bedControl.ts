@@ -77,13 +77,12 @@ const EMPTY_INTEGRAL_GAIN_PER_MIN = 0.1;
 const EMPTY_MAX_ABOVE_SETPOINT_F = 8;
 // Something the presence sensor doesn't count may be on the bed (lying on top of the covers on 11-18 read
 // 90°F with presence never confirmed; a pet, a laptop). Then the loop holds still: no proportional term,
-// no learning, until it has been clear this long. Signs of it: the summed capacitance rise over the
-// empty-bed baseline at least EMPTY_LOAD_RISE (empty readings sit within ~200 of it; getting in ~3000),
-// the bed reading warmer than an empty bed can (warmer than the water heating it by this margin, once the
-// water has reached its target and is above the room), or the bed warming faster than the water warms it
-// (°F/min, 5 min average; warming up from cold reached ~0.18 on 11-19 and ~0.3 simulated at a 64°F room;
-// lying down ~1).
-const EMPTY_LOAD_RISE = 500;
+// no learning, until it has been clear this long. Signs of it, both heat at the probe: the bed reading
+// warmer than an empty bed can (warmer than the water heating it by this margin, once the water has
+// reached its target and is above the room), or the bed warming faster than the water warms it (°F/min,
+// 5 min average; warming up from cold reached ~0.18 on 11-19 and ~0.3 simulated at a 64°F room; lying
+// down ~1). Not capacitance: on 2026-12-07 the dog on top of the blanket (+944, no heat at the probe)
+// held the loop for 30 min and the empty bed coasted to 83.4°F at setpoint 81.
 const EMPTY_LOAD_MARGIN_F = 1;
 const EMPTY_WATER_SETTLED_F = 1;
 const EMPTY_LOAD_RATE = 0.5;
@@ -353,29 +352,20 @@ const noteTrend = (trends: typeof trend, side: Side, bedF: number): number => {
   return rate;
 };
 
-const capRise = (side: Side): number | null => {
-  const cap = latestCap[side];
-  const baseline = cap ? capBaseline(side) : null;
-  if (!cap || !baseline) return null;
-  return Math.max(cap.out - baseline.out, 0) + Math.max(cap.cen - baseline.cen, 0) + Math.max(cap.in - baseline.in, 0);
-};
-
 const emptyHeld = (side: Side) => {
   const at = emptyLoadAt[side];
   return at !== undefined && Date.now() - at < EMPTY_LOAD_CLEAR_MS;
 };
 
-// Whether something may be on the empty bed now (see EMPTY_LOAD_RISE); notes it and logs the changes
+// Whether something may be on the empty bed now (see EMPTY_LOAD_MARGIN_F); notes it and logs the changes
 const checkEmptyLoad = (side: Side, bedF: number, rate: number): boolean => {
   const now = Date.now();
-  const rise = capRise(side);
   const water = measuredWater[side];
   const room = roomF();
   const target = waterTarget[side];
   const waterSettled = water && now - water.at <= EMPTY_WATER_FRESH_MS && target && Math.abs(water.f - target.f) <= EMPTY_WATER_SETTLED_F
     && (room === null || water.f > room);
   const reasons = [
-    rise !== null && rise >= EMPTY_LOAD_RISE ? `capacitance +${Math.round(rise)}` : null,
     waterSettled && bedF >= water.f + EMPTY_LOAD_MARGIN_F ? `bed ${bedF}°F, water ${water.f.toFixed(1)}°F` : null,
     rate >= EMPTY_LOAD_RATE ? `bed warming ${rate.toFixed(2)}°F/min` : null,
   ].filter(Boolean);
