@@ -17,8 +17,9 @@ import { CapZones, readLatestSensors, SensorSnapshot } from './rawSensors.js';
 import { levelToF, MAX_TARGET_F, MIN_TARGET_F } from './temperatureLevels.js';
 
 type Side = 'left' | 'right';
-// Getting into a pre-warmed bed: when it started, and how far the water was above the occupied-bed water
-type Handoff = { at: number; extraF: number };
+// Getting into a pre-warmed bed: when it started, how far the water was above the occupied-bed water, and
+// that occupied-bed water (missing on handoffs started before 2026-12-18)
+type Handoff = { at: number; extraF: number; occupiedF?: number };
 // emptyOffsetF: the empty bed's integral term, kept apart from offsetF, which is mostly body heat
 type BedSide = { setpointF: number; offsetF: number; emptyOffsetF?: number; handoff?: Handoff };
 type BedState = Partial<Record<Side, BedSide>>;
@@ -109,7 +110,7 @@ const HANDOFF_END_SHARE = 0.05;
 // 27 min, and Sean felt it cool too fast and too far.
 const HANDOFF_BODY_HEAT_F = 3;
 // ... fading to nothing between this share and the end (at 30 min: from ~42 min to 90 min)
-const HANDOFF_ALLOWANCE_FADE_SHARE = 0.25;
+const HANDOFF_ALLOWANCE_FADE_SHARE = 0.2;
 // Getting in follows an empty-bed water target at most this old (the loop runs every minute)
 const EMPTY_WATER_FRESH_MS = 3 * 60 * 1000;
 
@@ -398,14 +399,27 @@ const handoffMinutes = () => {
 };
 
 // Share of a handoff's extra water still applied (1 on getting in, fading to 0), or null when none is
-// running
+// running. Rescaled to reach 0 exactly at the end, so the water doesn't step when the handoff stops
+// (until 2026-12-18 the last ~0.35°F of extra and ~0.9°F of allowance went in one minute).
 const handoffShare = (handoff: Handoff | undefined): number | null => {
   const minutes = handoffMinutes();
   if (!handoff || minutes === 0) return null;
   const ageMinutes = (Date.now() - handoff.at) / 60_000;
   if (ageMinutes < 0) return null;
   const share = Math.exp(-ageMinutes / minutes);
-  return share >= HANDOFF_END_SHARE ? share : null;
+  return share > HANDOFF_END_SHARE ? (share - HANDOFF_END_SHARE) / (1 - HANDOFF_END_SHARE) : null;
+};
+
+// The occupied-bed water: feed-forward for the setpoint plus the learned offset
+const occupiedWaterF = (bed: BedSide) => feedForwardF(bed.setpointF) + bed.offsetF;
+
+// The water a running handoff still adds. A warmer setpoint since getting in already raises the
+// occupied-bed water, so that rise comes off the extra; otherwise it counts twice (2026-12-17: +2°F
+// pressed a minute after getting in took the water to 86 instead of holding ~84). A cooler one doesn't
+// add to it, so pressing cooler still cools.
+const handoffExtraF = (bed: BedSide, handoff: Handoff, share: number) => {
+  const riseF = handoff.occupiedF === undefined ? 0 : Math.max(0, occupiedWaterF(bed) - handoff.occupiedF);
+  return Math.max(0, handoff.extraF - riseF) * share;
 };
 
 // Someone got into a bed whose water was aimed at the empty bed: start the handoff from the water as it
@@ -421,9 +435,9 @@ const startHandoff = (side: Side) => {
   if (!bed) return;
   const measured = measuredWater[side];
   const fromF = measured && now - measured.at <= EMPTY_WATER_FRESH_MS ? Math.min(empty.f, measured.f) : empty.f;
-  const occupiedF = feedForwardF(bed.setpointF) + bed.offsetF;
+  const occupiedF = occupiedWaterF(bed);
   const extraF = Math.round(Math.max(0, fromF - occupiedF) * 100) / 100;
-  state[side] = { ...bed, handoff: { at: now, extraF } };
+  state[side] = { ...bed, handoff: { at: now, extraF, occupiedF: Math.round(occupiedF * 100) / 100 } };
   writeState(state);
   logger.info(
     `BedControl: ${side} got in, easing the water from ${fromF.toFixed(1)}°F to the occupied-bed ${occupiedF.toFixed(1)}°F`
@@ -437,11 +451,11 @@ const unclampedWaterF = (side: Side, bed: BedSide) => {
     emptyWater[side] = { at: Date.now(), f: clampF(waterF) };
     return waterF;
   }
-  const occupiedF = feedForwardF(bed.setpointF) + bed.offsetF;
+  const occupiedF = occupiedWaterF(bed);
   const proportionalF = bedProportionalF(side, bed.setpointF);
   const share = handoffShare(bed.handoff);
   if (share === null || !bed.handoff) return occupiedF + proportionalF;
-  const extraF = bed.handoff.extraF * share;
+  const extraF = handoffExtraF(bed, bed.handoff, share);
   // A bed still short of its setpoint gets whichever is more, not both
   if (proportionalF >= 0) return occupiedF + Math.max(proportionalF, extraF);
   // A bed above it is body heat at first: the first few °F above the setpoint cool nothing, fading out
@@ -456,7 +470,7 @@ export const bedHandoff = (side: Side): { extraF: number; share: number } | null
   const bed = readState()[side];
   const share = settledEmpty(side) ? null : handoffShare(bed?.handoff);
   if (share === null || !bed?.handoff) return null;
-  return { extraF: Math.round(bed.handoff.extraF * share * 100) / 100, share: Math.round(share * 100) / 100 };
+  return { extraF: Math.round(handoffExtraF(bed, bed.handoff, share) * 100) / 100, share: Math.round(share * 100) / 100 };
 };
 
 export const bedIsSettledEmpty = settledEmpty;

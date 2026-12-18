@@ -99,7 +99,7 @@ const HANDOFF_END_SHARE = 0.05;
 // 27 min, and Sean felt it cool too fast and too far.
 const HANDOFF_BODY_HEAT_F = 3;
 // ... fading to nothing between this share and the end (at 30 min: from ~42 min to 90 min)
-const HANDOFF_ALLOWANCE_FADE_SHARE = 0.25;
+const HANDOFF_ALLOWANCE_FADE_SHARE = 0.2;
 // Getting in follows an empty-bed water target at most this old (the loop runs every minute)
 const EMPTY_WATER_FRESH_MS = 3 * 60 * 1000;
 // Probe 'body': the bed temperature is the probes weighted by where capacitance finds the sleeper.
@@ -365,7 +365,8 @@ const handoffMinutes = () => {
     return typeof minutes === 'number' && minutes >= 0 ? minutes : HANDOFF_DEFAULT_MINUTES;
 };
 // Share of a handoff's extra water still applied (1 on getting in, fading to 0), or null when none is
-// running
+// running. Rescaled to reach 0 exactly at the end, so the water doesn't step when the handoff stops
+// (until 2026-12-18 the last ~0.35°F of extra and ~0.9°F of allowance went in one minute).
 const handoffShare = (handoff) => {
     const minutes = handoffMinutes();
     if (!handoff || minutes === 0)
@@ -374,7 +375,17 @@ const handoffShare = (handoff) => {
     if (ageMinutes < 0)
         return null;
     const share = Math.exp(-ageMinutes / minutes);
-    return share >= HANDOFF_END_SHARE ? share : null;
+    return share > HANDOFF_END_SHARE ? (share - HANDOFF_END_SHARE) / (1 - HANDOFF_END_SHARE) : null;
+};
+// The occupied-bed water: feed-forward for the setpoint plus the learned offset
+const occupiedWaterF = (bed) => feedForwardF(bed.setpointF) + bed.offsetF;
+// The water a running handoff still adds. A warmer setpoint since getting in already raises the
+// occupied-bed water, so that rise comes off the extra; otherwise it counts twice (2026-12-17: +2°F
+// pressed a minute after getting in took the water to 86 instead of holding ~84). A cooler one doesn't
+// add to it, so pressing cooler still cools.
+const handoffExtraF = (bed, handoff, share) => {
+    const riseF = handoff.occupiedF === undefined ? 0 : Math.max(0, occupiedWaterF(bed) - handoff.occupiedF);
+    return Math.max(0, handoff.extraF - riseF) * share;
 };
 // Someone got into a bed whose water was aimed at the empty bed: start the handoff from the water as it
 // is (the measured one when lower: the pre-warm may only just have started)
@@ -392,9 +403,9 @@ const startHandoff = (side) => {
         return;
     const measured = measuredWater[side];
     const fromF = measured && now - measured.at <= EMPTY_WATER_FRESH_MS ? Math.min(empty.f, measured.f) : empty.f;
-    const occupiedF = feedForwardF(bed.setpointF) + bed.offsetF;
+    const occupiedF = occupiedWaterF(bed);
     const extraF = Math.round(Math.max(0, fromF - occupiedF) * 100) / 100;
-    state[side] = { ...bed, handoff: { at: now, extraF } };
+    state[side] = { ...bed, handoff: { at: now, extraF, occupiedF: Math.round(occupiedF * 100) / 100 } };
     writeState(state);
     logger.info(`BedControl: ${side} got in, easing the water from ${fromF.toFixed(1)}°F to the occupied-bed ${occupiedF.toFixed(1)}°F`
         + ` (${handoffMinutes()} min time constant)`);
@@ -405,12 +416,12 @@ const unclampedWaterF = (side, bed) => {
         emptyWater[side] = { at: Date.now(), f: clampF(waterF) };
         return waterF;
     }
-    const occupiedF = feedForwardF(bed.setpointF) + bed.offsetF;
+    const occupiedF = occupiedWaterF(bed);
     const proportionalF = bedProportionalF(side, bed.setpointF);
     const share = handoffShare(bed.handoff);
     if (share === null || !bed.handoff)
         return occupiedF + proportionalF;
-    const extraF = bed.handoff.extraF * share;
+    const extraF = handoffExtraF(bed, bed.handoff, share);
     // A bed still short of its setpoint gets whichever is more, not both
     if (proportionalF >= 0)
         return occupiedF + Math.max(proportionalF, extraF);
@@ -426,7 +437,7 @@ export const bedHandoff = (side) => {
     const share = settledEmpty(side) ? null : handoffShare(bed?.handoff);
     if (share === null || !bed?.handoff)
         return null;
-    return { extraF: Math.round(bed.handoff.extraF * share * 100) / 100, share: Math.round(share * 100) / 100 };
+    return { extraF: Math.round(handoffExtraF(bed, bed.handoff, share) * 100) / 100, share: Math.round(share * 100) / 100 };
 };
 export const bedIsSettledEmpty = settledEmpty;
 // A side's setpoint and offset. The first time (bed control just switched on) it is seeded from the
