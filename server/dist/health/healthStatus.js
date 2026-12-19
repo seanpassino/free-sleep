@@ -8,6 +8,7 @@ import settingsDB from '../db/settings.js';
 import podHealthDB from '../db/podHealth.js';
 import { MAINTENANCE_ITEMS, } from '../db/healthSchema.js';
 import { maintenanceLine, maintenanceStatus, needsAttention } from './maintenance.js';
+import { emmcIssues, emmcLifeText, emmcSpareText } from './emmc.js';
 const DAY = 86400;
 const SIDES = ['left', 'right'];
 const sideName = (side) => (side === 'left' ? 'Left' : 'Right');
@@ -322,11 +323,14 @@ const buildComponents = async (s) => {
         const cpu = s.max('cpu_c', '', 1);
         if (cpu !== null && cpu > 85)
             issues.push(`Processor reached ${round(cpu, 0)}°C`);
+        const emmc = { life: s.latest('emmc_life', '', 1)?.value ?? null, preEol: s.latest('emmc_pre_eol', '', 1)?.value ?? null };
+        issues.push(...emmcIssues(emmc));
         for (const e of await recentWarnings(['fs_write_fail', 'boot'], 7))
             issues.push(`${e.title}${e.detail ? `: ${e.detail}` : ''}`);
-        components.push(component('system', 'Hub and system', 'Condensation risk inside the hub, storage, processor and the hardware check at each restart.', [
+        components.push(component('system', 'Hub and system', 'Condensation risk inside the hub, storage space and wear, processor and the hardware check at each restart.', [
             figure('Dew-point margin', round(margin, 0), 'dF', { note: 'coldest water vs hub dew point' }),
             figure('Storage free', round(storage, 1), 'GB', { note: `write failures ${s.max('fs_write_fail', '', 1) ?? '—'}` }),
+            figure('Storage wear', null, 'text', { text: emmcLifeText(emmc.life), note: emmcSpareText(emmc.preEol) }),
             figure('Processor', round(cToF(cpu), 0), 'F', { note: 'max today' }),
         ], issues));
     }

@@ -17,6 +17,7 @@ import { newParserState, parseFirmwareLines, readFirmwareJournal } from './firmw
 import { controlSamples } from './controlMetrics.js';
 import { pruneHealth, saveEvents, saveSamples } from './healthStore.js';
 import { learnBaselines } from './healthStatus.js';
+import { readEmmc } from './emmc.js';
 const STATE_FILE = `${config.dbFolder}health-state.json`;
 const FIRST_JOURNAL_SECONDS = 8 * 86400;
 const FIRST_CONTROL_DAYS = 31;
@@ -150,6 +151,9 @@ const collectSensors = async () => {
         if (storage)
             add('storage_free_gb', '', storage.bavail * storage.bsize / 1e9, 'min');
         add('cpu_c', '', cpuCelsius(), 'max');
+        const emmc = readEmmc();
+        add('emmc_life', '', emmc.life, 'max');
+        add('emmc_pre_eol', '', emmc.preEol, 'max');
         await saveSamples(samples);
     }
     catch (error) {

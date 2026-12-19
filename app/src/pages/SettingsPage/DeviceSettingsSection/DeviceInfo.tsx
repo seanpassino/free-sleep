@@ -4,6 +4,7 @@ import { Version } from '@api/deviceStatusSchema';
 import VersionStatus from '@components/VersionStatus.tsx';
 import WifiStrength from './WifiStrength.tsx';
 import RebootButton from './RebootButton.tsx';
+import serverInfo from '../../../../../server/src/serverInfo.json';
 
 
 export default function DeviceInfo() {
@@ -23,10 +24,19 @@ export default function DeviceInfo() {
           !hideHub && <Chip label={ `${deviceStatus.hubVersion} Hub` } size='small'/>
         }
       </Box>
-      <Box sx={ { display: 'flex', gap: 1, align: 'center', alignItems: 'center', mb: 1 } }>
-        <Typography variant='body2'>Free Sleep Build</Typography>
-        <Chip label={ `v${deviceStatus?.freeSleep?.version}` } size='small'/>
+      <Box sx={ { display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mb: 1 } }>
+        <Typography variant='body2'>Build</Typography>
+        <Chip
+          label={ serverInfo.repo }
+          size='small'
+          component='a'
+          href={ `https://github.com/${serverInfo.repo}/tree/${deviceStatus?.freeSleep?.branch}` }
+          target='_blank'
+          rel='noopener'
+          clickable
+        />
         <Chip label={ deviceStatus?.freeSleep?.branch } size='small'/>
+        <Chip label={ `v${deviceStatus?.freeSleep?.version}` } size='small'/>
       </Box>
       <Box sx={ { display: 'flex', gap: 1, mt: 1 } }>
         <RebootButton />
